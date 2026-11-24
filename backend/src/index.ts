@@ -12,6 +12,8 @@ import { emailsRouter } from "./routes/emails";
 import { startWorker } from "./queue/worker";
 import { initSearch } from "./services/search";
 import { reconcileQueue } from "./services/readd";
+import cookieParser from "cookie-parser";
+import { authRouter } from "./routes/auth";
 
 
 async function main() {
@@ -22,7 +24,8 @@ async function main() {
   await reconcileQueue();
 
   const app = express();
-  app.use(cors());
+  app.use(cors({ origin: env.frontendUrl, credentials: true }));
+  app.use(cookieParser());
   app.use(express.json());
 
   app.get("/health", (_req, res) => res.json({ status: "ok" }));
@@ -32,6 +35,7 @@ async function main() {
     res.json(rows);
   });
 
+  app.use("/auth", authRouter);
   app.use("/api/emails", emailsRouter);
 
   // Live queue dashboard

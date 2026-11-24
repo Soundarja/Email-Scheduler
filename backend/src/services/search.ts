@@ -34,7 +34,7 @@ async function ensureIndex() {
   });
 }
 
-// Copy rows from Postgres into Elasticsearch. Never crashes the caller.
+// Copy rows from Postgres into Elasticsearch so it never crashes the caller.
 export async function syncEmails(ids: string[]) {
   if (ids.length === 0) return;
   try {
@@ -52,7 +52,6 @@ export async function syncEmails(ids: string[]) {
   }
 }
 
-// Runs at startup: create the index and index everything already in the DB
 export async function initSearch() {
   try {
     await ensureIndex();
