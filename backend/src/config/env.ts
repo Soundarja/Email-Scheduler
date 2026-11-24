@@ -7,4 +7,5 @@ export const env = {
   workerConcurrency: Number(process.env.WORKER_CONCURRENCY) || 5,
   minDelayMs: Number(process.env.MIN_DELAY_MS) || 2000,
   maxEmailsPerHour: Number(process.env.MAX_EMAILS_PER_HOUR_PER_SENDER) || 200,
+    elasticsearchUrl: process.env.ELASTICSEARCH_URL || "http://localhost:9200",
 };

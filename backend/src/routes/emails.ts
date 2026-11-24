@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { pool } from "../db/pool";
 import { emailQueue } from "../queue/emailqueue";
 import { env } from "../config/env";
+import { syncEmails, searchEmails } from "../services/search";
 
 export const emailsRouter = Router();
 
@@ -64,9 +65,9 @@ emailsRouter.post("/schedule", async (req, res) => {
     await client.query("BEGIN");
     for (const it of items) {
       await client.query(
-        `INSERT INTO emails (id, sender_id, to_email, subject, body_html, scheduled_at)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
-        [it.id, d.senderId, it.to, d.subject, d.bodyHtml, new Date(it.at)]
+        `INSERT INTO emails (id, sender_id, to_email, subject, body_html, scheduled_at, hourly_limit)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [it.id, d.senderId, it.to, d.subject, d.bodyHtml, new Date(it.at), limit]
       );
     }
     await client.query("COMMIT");
@@ -87,6 +88,8 @@ emailsRouter.post("/schedule", async (req, res) => {
     }))
   );
 
+  await syncEmails(items.map((it) => it.id));
+
   res.status(201).json({
     scheduled: items.length,
     firstAt: new Date(items[0].at),
@@ -94,8 +97,24 @@ emailsRouter.post("/schedule", async (req, res) => {
   });
 });
 
+emailsRouter.get("/counts", async (_req, res) => {
+  const { rows } = await pool.query(`
+    SELECT
+      COUNT(*) FILTER (WHERE status IN ('scheduled','processing'))::int AS scheduled,
+      COUNT(*) FILTER (WHERE status IN ('sent','failed'))::int AS sent
+    FROM emails
+  `);
+  res.json(rows[0]);
+});
+
 emailsRouter.get("/", async (req, res) => {
-  const status = req.query.status;
+  const status = typeof req.query.status === "string" ? req.query.status : undefined;
+  const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+
+  if (q) {
+    return res.json(await searchEmails(q, status));
+  }
+
   const where =
     status === "scheduled" ? "WHERE status IN ('scheduled','processing')"
     : status === "sent" ? "WHERE status IN ('sent','failed')"

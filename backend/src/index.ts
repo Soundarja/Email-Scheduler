@@ -10,11 +10,16 @@ import { ensureSenders } from "./services/sender";
 import { emailQueue } from "./queue/emailqueue";
 import { emailsRouter } from "./routes/emails";
 import { startWorker } from "./queue/worker";
+import { initSearch } from "./services/search";
+import { reconcileQueue } from "./services/readd";
+
 
 async function main() {
   await initDb();
   await ensureSenders(2);
   startWorker();
+  await initSearch();
+  await reconcileQueue();
 
   const app = express();
   app.use(cors());

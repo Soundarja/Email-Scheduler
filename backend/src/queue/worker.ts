@@ -4,6 +4,7 @@ import { connection } from "./connection";
 import { EMAIL_QUEUE } from "./emailqueue";
 import { pool } from "../db/pool";
 import { env } from "../config/env";
+import { syncEmails } from "../services/search";
 
 const HOUR = 3600 * 1000;
 
@@ -15,7 +16,7 @@ export function startWorker() {
 
       const found = await pool.query(
         `SELECT e.*, s.email AS sender_email, s.smtp_host, s.smtp_port,
-                s.smtp_user, s.smtp_pass, s.hourly_limit AS sender_limit
+            s.smtp_user, s.smtp_pass, s.hourly_limit AS sender_limit
          FROM emails e JOIN senders s ON s.id = e.sender_id
          WHERE e.id = $1`,
         [emailId]
@@ -39,6 +40,7 @@ export function startWorker() {
           emailId,
           new Date(nextHour),
         ]);
+        await syncEmails([emailId]);
         console.log(`Rate limit hit for sender ${row.sender_id}; moved ${emailId} to next hour`);
         await job.moveToDelayed(nextHour, token);
         throw new DelayedError(); // tells BullMQ: not failed, just delayed
@@ -74,6 +76,9 @@ export function startWorker() {
           `UPDATE emails SET status = 'sent', sent_at = now(), preview_url = $2 WHERE id = $1`,
           [emailId, preview]
         );
+
+        await syncEmails([emailId]);
+
         console.log(`Sent ${emailId} to ${row.to_email}`, preview ?? "");
       } catch (err: any) {
         const lastAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
@@ -81,13 +86,14 @@ export function startWorker() {
           `UPDATE emails SET status = $2, error = $3 WHERE id = $1`,
           [emailId, lastAttempt ? "failed" : "scheduled", String(err?.message ?? err)]
         );
+        await syncEmails([emailId]);
         throw err; // BullMQ retries it (until attempts run out)
       }
     },
     {
       connection,
       concurrency: env.workerConcurrency,
-      limiter: { max: 1, duration: env.minDelayMs }, // min delay between sends
+      limiter: { max: 1, duration: env.minDelayMs }, 
     }
   );
 
