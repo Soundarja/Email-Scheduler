@@ -35,7 +35,6 @@ authRouter.get("/google/callback", async (req, res) => {
       }),
     });
     const tokens = (await tokenRes.json()) as any;
-    console.log("Google token response:", tokens.error, tokens.error_description);
     if (!tokens.access_token) throw new Error("No access token from Google");
 
     const infoRes = await fetch("https://www.googleapis.com/oauth2/v3/userinfo", {

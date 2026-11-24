@@ -14,6 +14,8 @@ import { initSearch } from "./services/search";
 import { reconcileQueue } from "./services/readd";
 import cookieParser from "cookie-parser";
 import { authRouter } from "./routes/auth";
+import { requireAuth } from "./middleware/auth";
+import { slackRouter } from "./routes/slack";
 
 
 async function main() {
@@ -27,10 +29,11 @@ async function main() {
   app.use(cors({ origin: env.frontendUrl, credentials: true }));
   app.use(cookieParser());
   app.use(express.json());
+  app.use("/api/slack", slackRouter);
 
   app.get("/health", (_req, res) => res.json({ status: "ok" }));
 
-  app.get("/api/senders", async (_req, res) => {
+  app.get("/api/senders", requireAuth, async (_req, res) => {
     const { rows } = await pool.query("SELECT id, email, hourly_limit FROM senders ORDER BY id");
     res.json(rows);
   });

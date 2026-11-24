@@ -36,6 +36,16 @@ export async function initDb() {
       name TEXT,
       avatar TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    );    
+    );
+    
+    ALTER TABLE emails ADD COLUMN IF NOT EXISTS user_id INT REFERENCES users(id);
+
+    CREATE TABLE IF NOT EXISTS slack_connections (
+      user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      team_name TEXT,
+      channel_name TEXT,
+      webhook_url TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
   `);
 }

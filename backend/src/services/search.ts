@@ -20,6 +20,7 @@ async function ensureIndex() {
     mappings: {
       properties: {
         id: { type: "keyword" },
+        userId: {type: "integer"},
         sender_id: { type: "integer" },
         to_email: { type: "text" },
         subject: { type: "text" },
@@ -66,7 +67,7 @@ export async function initSearch() {
   }
 }
 
-export async function searchEmails(q: string, status?: string) {
+export async function searchEmails(q: string, userId: number, status?: string) {
   const statuses =
     status === "scheduled" ? ["scheduled", "processing"]
     : status === "sent" ? ["sent", "failed"]
@@ -77,10 +78,11 @@ export async function searchEmails(q: string, status?: string) {
     size: 500,
     query: {
       bool: {
-        must: [
-          { multi_match: { query: q, fields: ["to_email", "subject", "body_text"], fuzziness: "AUTO" } },
+        must: [{ multi_match: { query: q, fields: ["to_email", "subject", "body_text"], fuzziness: "AUTO" } }],
+        filter: [
+          { term: { user_id: userId } },
+          ...(statuses ? [{ terms: { status: statuses } }] : []),
         ],
-        filter: statuses ? [{ terms: { status: statuses } }] : [],
       },
     },
   });

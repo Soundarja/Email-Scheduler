@@ -5,8 +5,10 @@ import { pool } from "../db/pool";
 import { emailQueue } from "../queue/emailqueue";
 import { env } from "../config/env";
 import { syncEmails, searchEmails } from "../services/search";
+import { requireAuth } from "../middleware/auth";
 
 export const emailsRouter = Router();
+emailsRouter.use(requireAuth);
 
 const HOUR = 3600 * 1000;
 
@@ -45,6 +47,7 @@ emailsRouter.post("/schedule", async (req, res) => {
     return res.status(400).json({ error: parsed.error.flatten() });
   }
   const d = parsed.data;
+  const userId = (req as any).userId as number;
 
   const senderRes = await pool.query("SELECT * FROM senders WHERE id = $1", [d.senderId]);
   if (senderRes.rowCount === 0) return res.status(404).json({ error: "Sender not found" });

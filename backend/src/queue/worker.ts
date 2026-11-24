@@ -5,6 +5,7 @@ import { EMAIL_QUEUE } from "./emailqueue";
 import { pool } from "../db/pool";
 import { env } from "../config/env";
 import { syncEmails } from "../services/search";
+import { notifySlack } from "../services/slack"
 
 const HOUR = 3600 * 1000;
 
@@ -23,10 +24,8 @@ export function startWorker() {
       );
       const row = found.rows[0];
 
-      // Idempotency check 1: already sent / failed / being handled -> skip
       if (!row || row.status !== "scheduled") return;
 
-      // Hourly rate limit (Redis counter, safe across many workers)
       const limit = row.hourly_limit ?? row.sender_limit ?? env.maxEmailsPerHour;
       const bucket = Math.floor(Date.now() / HOUR);
       const key = `rate:${row.sender_id}:${bucket}`;
@@ -42,18 +41,25 @@ export function startWorker() {
         ]);
         await syncEmails([emailId]);
         console.log(`Rate limit hit for sender ${row.sender_id}; moved ${emailId} to next hour`);
+        // Notify once per sender per hour window (not once per delayed email)
+        const first = await connection.set(`slack:notified:${row.sender_id}:${bucket}`, "1", "EX", 2 * 3600, "NX");
+        if (first && row.user_id) {
+          await notifySlack(
+            row.user_id,
+            `Hourly limit (${limit}) reached for sender ${row.sender_email}. Remaining emails were moved to the next hour.`
+          );
+        }
         await job.moveToDelayed(nextHour, token);
-        throw new DelayedError(); // tells BullMQ: not failed, just delayed
+        throw new DelayedError(); 
       }
 
-      // Idempotency check 2: atomically claim this email
       const claim = await pool.query(
         `UPDATE emails SET status = 'processing'
          WHERE id = $1 AND status = 'scheduled' RETURNING id`,
         [emailId]
       );
       if (claim.rowCount === 0) {
-        await connection.decr(key); // give the slot back
+        await connection.decr(key); 
         return;
       }
 
@@ -87,7 +93,7 @@ export function startWorker() {
           [emailId, lastAttempt ? "failed" : "scheduled", String(err?.message ?? err)]
         );
         await syncEmails([emailId]);
-        throw err; // BullMQ retries it (until attempts run out)
+        throw err; 
       }
     },
     {

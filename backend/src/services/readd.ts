@@ -2,6 +2,7 @@ import { pool } from "../db/pool";
 import { emailQueue } from "../queue/emailqueue";
 
 export async function reconcileQueue() {
+  await pool.query("UPDATE emails SET status = 'scheduled' WHERE status = 'processing'");
   const { rows } = await pool.query(
     "SELECT id, scheduled_at FROM emails WHERE status = 'scheduled'"
   );

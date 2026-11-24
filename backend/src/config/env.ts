@@ -13,4 +13,7 @@ export const env = {
   googleRedirectUri: process.env.GOOGLE_REDIRECT_URI as string,
   jwtSecret: (process.env.JWT_SECRET as string) || "dev-secret",
   frontendUrl: process.env.FRONTEND_URL || "http://localhost:3000",
+  slackClientId: process.env.SLACK_CLIENT_ID as string,
+  slackClientSecret: process.env.SLACK_CLIENT_SECRET as string,
+  slackRedirectUri: process.env.SLACK_REDIRECT_URI as string,
 };
