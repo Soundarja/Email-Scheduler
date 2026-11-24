@@ -9,10 +9,12 @@ import { pool } from "./db/pool";
 import { ensureSenders } from "./services/sender";
 import { emailQueue } from "./queue/emailqueue";
 import { emailsRouter } from "./routes/emails";
+import { startWorker } from "./queue/worker";
 
 async function main() {
   await initDb();
   await ensureSenders(2);
+  startWorker();
 
   const app = express();
   app.use(cors());

@@ -27,5 +27,6 @@ export async function initDb() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_emails_status ON emails(status, scheduled_at);
+    ALTER TABLE emails ADD COLUMN IF NOT EXISTS hourly_limit INT;
   `);
 }
