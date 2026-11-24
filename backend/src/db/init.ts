@@ -1,0 +1,31 @@
+import { pool } from "./pool";
+
+export async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS senders (
+      id SERIAL PRIMARY KEY,
+      email TEXT NOT NULL,
+      smtp_host TEXT NOT NULL,
+      smtp_port INT NOT NULL,
+      smtp_user TEXT NOT NULL,
+      smtp_pass TEXT NOT NULL,
+      hourly_limit INT
+    );
+
+    CREATE TABLE IF NOT EXISTS emails (
+      id UUID PRIMARY KEY,
+      sender_id INT NOT NULL REFERENCES senders(id),
+      to_email TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      body_html TEXT NOT NULL,
+      scheduled_at TIMESTAMPTZ NOT NULL,
+      sent_at TIMESTAMPTZ,
+      status TEXT NOT NULL DEFAULT 'scheduled',
+      error TEXT,
+      preview_url TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_emails_status ON emails(status, scheduled_at);
+  `);
+}

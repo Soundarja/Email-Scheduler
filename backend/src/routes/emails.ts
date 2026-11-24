@@ -1,0 +1,106 @@
+import { Router } from "express";
+import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { pool } from "../db/pool";
+import { emailQueue } from "../queue/emailqueue";
+import { env } from "../config/env";
+
+export const emailsRouter = Router();
+
+const HOUR = 3600 * 1000;
+
+const scheduleSchema = z.object({
+  senderId: z.number().int(),
+  recipients: z.array(z.string().email()).min(1),
+  subject: z.string().min(1),
+  bodyHtml: z.string().min(1),
+  startAt: z.coerce.date().optional(),
+  delaySeconds: z.number().min(0).default(2),
+  hourlyLimit: z.number().int().min(1).optional(),
+});
+
+// Work out the send time of each email: spaced by the delay,
+// and never more than `limit` emails in one hour window.
+function planTimes(count: number, startMs: number, delayMs: number, limit: number) {
+  const perHour = new Map<number, number>();
+  const times: number[] = [];
+  let t = startMs;
+  for (let i = 0; i < count; i++) {
+    let bucket = Math.floor(t / HOUR);
+    while ((perHour.get(bucket) ?? 0) >= limit) {
+      t = (bucket + 1) * HOUR; // jump to the next hour
+      bucket = Math.floor(t / HOUR);
+    }
+    perHour.set(bucket, (perHour.get(bucket) ?? 0) + 1);
+    times.push(t);
+    t += delayMs;
+  }
+  return times;
+}
+
+emailsRouter.post("/schedule", async (req, res) => {
+  const parsed = scheduleSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: parsed.error.flatten() });
+  }
+  const d = parsed.data;
+
+  const senderRes = await pool.query("SELECT * FROM senders WHERE id = $1", [d.senderId]);
+  if (senderRes.rowCount === 0) return res.status(404).json({ error: "Sender not found" });
+
+  const limit = d.hourlyLimit ?? senderRes.rows[0].hourly_limit ?? env.maxEmailsPerHour;
+  const startMs = (d.startAt ?? new Date()).getTime();
+  const times = planTimes(d.recipients.length, startMs, d.delaySeconds * 1000, limit);
+
+  const items = d.recipients.map((to, i) => ({
+    id: randomUUID(),
+    to,
+    at: times[i],
+  }));
+
+  // 1) Save everything in the database (one transaction)
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    for (const it of items) {
+      await client.query(
+        `INSERT INTO emails (id, sender_id, to_email, subject, body_html, scheduled_at)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [it.id, d.senderId, it.to, d.subject, d.bodyHtml, new Date(it.at)]
+      );
+    }
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  // 2) Add delayed jobs. jobId = email id, so the same email can't be queued twice.
+  const now = Date.now();
+  await emailQueue.addBulk(
+    items.map((it) => ({
+      name: "send-email",
+      data: { emailId: it.id },
+      opts: { jobId: it.id, delay: Math.max(0, it.at - now) },
+    }))
+  );
+
+  res.status(201).json({
+    scheduled: items.length,
+    firstAt: new Date(items[0].at),
+    lastAt: new Date(items[items.length - 1].at),
+  });
+});
+
+emailsRouter.get("/", async (req, res) => {
+  const status = req.query.status;
+  const where =
+    status === "scheduled" ? "WHERE status IN ('scheduled','processing')"
+    : status === "sent" ? "WHERE status IN ('sent','failed')"
+    : "";
+  const order = status === "sent" ? "sent_at DESC NULLS LAST" : "scheduled_at ASC";
+  const { rows } = await pool.query(`SELECT * FROM emails ${where} ORDER BY ${order} LIMIT 500`);
+  res.json(rows);
+});

@@ -1,16 +1,44 @@
-import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import { createBullBoard } from "@bull-board/api";
+import { BullMQAdapter } from "@bull-board/api/bullMQAdapter";
+import { ExpressAdapter } from "@bull-board/express";
+import { env } from "./config/env";
+import { initDb } from "./db/init";
+import { pool } from "./db/pool";
+import { ensureSenders } from "./services/sender";
+import { emailQueue } from "./queue/emailqueue";
+import { emailsRouter } from "./routes/emails";
 
-const app = express();
-app.use(cors());
-app.use(express.json());
+async function main() {
+  await initDb();
+  await ensureSenders(2);
 
-app.get("/health", (_req, res) => {
-  res.json({ status: "ok" });
-});
+  const app = express();
+  app.use(cors());
+  app.use(express.json());
 
-const port = Number(process.env.PORT) || 4000;
-app.listen(port, () => {
-  console.log(`Backend running on http://localhost:${port}`);
+  app.get("/health", (_req, res) => res.json({ status: "ok" }));
+
+  app.get("/api/senders", async (_req, res) => {
+    const { rows } = await pool.query("SELECT id, email, hourly_limit FROM senders ORDER BY id");
+    res.json(rows);
+  });
+
+  app.use("/api/emails", emailsRouter);
+
+  // Live queue dashboard
+  const serverAdapter = new ExpressAdapter();
+  serverAdapter.setBasePath("/admin/queues");
+  createBullBoard({ queues: [new BullMQAdapter(emailQueue)], serverAdapter });
+  app.use("/admin/queues", serverAdapter.getRouter());
+
+  app.listen(env.port, () => {
+    console.log(`Backend running on http://localhost:${env.port}`);
+  });
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
 });
