@@ -4,7 +4,7 @@ A full-stack email scheduler. Users schedule emails for a specific time from a d
 
 **Stack:** TypeScript, Express, BullMQ, Redis, PostgreSQL, Elasticsearch, Nodemailer (Ethereal), Next.js, Tailwind CSS
 
-***Demo video:*** <add link here>
+***Demo video:*** <https://www.loom.com/share/09976b8026a64124b772519f6765a74e>
 
 # How to run
 
@@ -35,7 +35,7 @@ Ethereal Email and env variables
 ```
 Ethereal needs no manual setup. On first start the backend creates two Ethereal sender accounts and stores them in the database. Each sent email gets a preview link ("View on Ethereal" in the dashboard).
 
-Fill in backend/.env:
+Env Variables
 
 | Variable | Purpose |
 | :--- | :--- |
@@ -51,15 +51,15 @@ Fill in backend/.env:
 
 # Architecture
 
-**Scheduling:** The API saves each email in PostgreSQL and adds one BullMQ delayed job (jobId = email id) timed to its send time. No cron is used.
+- **Scheduling:** The API saves each email in PostgreSQL and adds one BullMQ delayed job (jobId = email id) timed to its send time. No cron is used.
 
-**Persistence on restart:** Jobs live in Redis (AOF on), so they still fire on time after a restart. On startup, reconcileQueue() re-adds any scheduled email missing from Redis. A status check plus an atomic scheduled → processing update prevents duplicate sends.
+- **Persistence on restart:** Jobs live in Redis (AOF on), so they still fire on time after a restart. On startup, reconcileQueue() re-adds any scheduled email missing from Redis. A status check plus an atomic scheduled → processing update prevents duplicate sends.
 
-**Concurrency and delay:** The worker runs with WORKER_CONCURRENCY, and a BullMQ limiter enforces MIN_DELAY_MS (2 seconds) between sends.
+- **Concurrency and delay:** The worker runs with WORKER_CONCURRENCY, and a BullMQ limiter enforces MIN_DELAY_MS (2 seconds) between sends.
 
-**Hourly rate limit:** A Redis counter per sender per hour, safe across workers. Over the limit, the job is delayed to the next hour (never dropped), and a Slack message is sent once per sender per hour (skipped if Slack isn't connected).
+- **Hourly rate limit:** A Redis counter per sender per hour, safe across workers. Over the limit, the job is delayed to the next hour (never dropped), and a Slack message is sent once per sender per hour (skipped if Slack isn't connected).
 
-**Under load (1000+ emails):** Send times are pre-spread across hours, throttled by concurrency and the limiter, and any overflow moves to the next hour.
+- **Under load (1000+ emails):** Send times are pre-spread across hours, throttled by concurrency and the limiter, and any overflow moves to the next hour.
 
 # Features implemented
 
