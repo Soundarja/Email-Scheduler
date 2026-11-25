@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { pool } from "../db/pool";
 import { emailQueue } from "../queue/emailqueue";
 import { env } from "../config/env";
-import { syncEmails, searchEmails } from "../services/search";
+import { syncEmails, searchEmails, removeFromIndex } from "../services/search";
 import { requireAuth } from "../middleware/auth";
 
 export const emailsRouter = Router();
@@ -22,8 +22,6 @@ const scheduleSchema = z.object({
   hourlyLimit: z.number().int().min(1).optional(),
 });
 
-// Work out the send time of each email: spaced by the delay,
-// and never more than `limit` emails in one hour window.
 function planTimes(count: number, startMs: number, delayMs: number, limit: number) {
   const perHour = new Map<number, number>();
   const times: number[] = [];
@@ -62,15 +60,14 @@ emailsRouter.post("/schedule", async (req, res) => {
     at: times[i],
   }));
 
-  // 1) Save everything in the database (one transaction)
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     for (const it of items) {
       await client.query(
-        `INSERT INTO emails (id, sender_id, to_email, subject, body_html, scheduled_at, hourly_limit)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [it.id, d.senderId, it.to, d.subject, d.bodyHtml, new Date(it.at), limit]
+        `INSERT INTO emails (id, user_id, sender_id, to_email, subject, body_html, scheduled_at, hourly_limit)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [it.id, userId , d.senderId, it.to, d.subject, d.bodyHtml, new Date(it.at), limit]
       );
     }
     await client.query("COMMIT");
@@ -81,7 +78,6 @@ emailsRouter.post("/schedule", async (req, res) => {
     client.release();
   }
 
-  // 2) Add delayed jobs. jobId = email id, so the same email can't be queued twice.
   const now = Date.now();
   await emailQueue.addBulk(
     items.map((it) => ({
@@ -100,29 +96,79 @@ emailsRouter.post("/schedule", async (req, res) => {
   });
 });
 
-emailsRouter.get("/counts", async (_req, res) => {
-  const { rows } = await pool.query(`
-    SELECT
-      COUNT(*) FILTER (WHERE status IN ('scheduled','processing'))::int AS scheduled,
-      COUNT(*) FILTER (WHERE status IN ('sent','failed'))::int AS sent
-    FROM emails
-  `);
+emailsRouter.get("/counts", async (req, res) => {
+  const userId = (req as any).userId;
+  const { rows } = await pool.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE status IN ('scheduled','processing'))::int AS scheduled,
+       COUNT(*) FILTER (WHERE status IN ('sent','failed'))::int AS sent
+     FROM emails WHERE user_id = $1`,
+    [userId]
+  );
   res.json(rows[0]);
 });
 
 emailsRouter.get("/", async (req, res) => {
+  const userId = (req as any).userId;
   const status = typeof req.query.status === "string" ? req.query.status : undefined;
   const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
 
-  if (q) {
-    return res.json(await searchEmails(q, status));
-  }
+  if (q) return res.json(await searchEmails(q, userId, status));
 
-  const where =
-    status === "scheduled" ? "WHERE status IN ('scheduled','processing')"
-    : status === "sent" ? "WHERE status IN ('sent','failed')"
+  const statusClause =
+    status === "scheduled" ? "AND status IN ('scheduled','processing')"
+    : status === "sent" ? "AND status IN ('sent','failed')"
     : "";
   const order = status === "sent" ? "sent_at DESC NULLS LAST" : "scheduled_at ASC";
-  const { rows } = await pool.query(`SELECT * FROM emails ${where} ORDER BY ${order} LIMIT 500`);
+  const { rows } = await pool.query(
+    `SELECT * FROM emails WHERE user_id = $1 ${statusClause} ORDER BY ${order} LIMIT 500`,
+    [userId]
+  );
   res.json(rows);
+});
+
+const uuidSchema = z.string().uuid();
+
+emailsRouter.get("/:id", async (req, res) => {
+  const id = String(req.params.id);
+  if (!uuidSchema.safeParse(id).success) return res.status(404).json({ error: "Email not found" });
+  const { rows } = await pool.query(
+    `SELECT e.*, s.email AS sender_email
+     FROM emails e JOIN senders s ON s.id = e.sender_id
+     WHERE e.id = $1 AND e.user_id = $2`,
+    [id, (req as any).userId]
+  );
+  if (rows.length === 0) return res.status(404).json({ error: "Email not found" });
+  res.json(rows[0]);
+});
+
+emailsRouter.patch("/:id/star", async (req, res) => {
+  const id = String(req.params.id);
+  const parsed = z.object({ starred: z.boolean() }).safeParse(req.body);
+  if (!uuidSchema.safeParse(id).success || !parsed.success) {
+    return res.status(400).json({ error: "Invalid request" });
+  }
+  const { rowCount } = await pool.query(
+    "UPDATE emails SET starred = $3 WHERE id = $1 AND user_id = $2",
+    [id, (req as any).userId, parsed.data.starred]
+  );
+  if (!rowCount) return res.status(404).json({ error: "Email not found" });
+  await syncEmails([id]);
+  res.json({ ok: true });
+});
+
+emailsRouter.delete("/:id", async (req, res) => {
+  const id = String(req.params.id);
+  if (!uuidSchema.safeParse(id).success) return res.status(404).json({ error: "Email not found" });
+  const { rowCount } = await pool.query(
+    "DELETE FROM emails WHERE id = $1 AND user_id = $2 AND status <> 'processing'",
+    [id, (req as any).userId]
+  );
+  if (!rowCount) return res.status(404).json({ error: "Email not found or is being sent right now" });
+  try {
+    const job = await emailQueue.getJob(id);
+    await job?.remove(); // cancel the delayed job so it never fires
+  } catch {}
+  await removeFromIndex(id);
+  res.json({ ok: true });
 });

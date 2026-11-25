@@ -35,7 +35,6 @@ async function ensureIndex() {
   });
 }
 
-// Copy rows from Postgres into Elasticsearch so it never crashes the caller.
 export async function syncEmails(ids: string[]) {
   if (ids.length === 0) return;
   try {
@@ -87,4 +86,12 @@ export async function searchEmails(q: string, userId: number, status?: string) {
     },
   });
   return result.hits.hits.map((h) => h._source);
+}
+
+export async function removeFromIndex(id: string) {
+  try {
+    await es.delete({ index: INDEX, id });
+  } catch (err: any) {
+    if (err?.meta?.statusCode !== 404) console.error("Elasticsearch delete failed:", err.message);
+  }
 }

@@ -26,19 +26,24 @@ export async function initDb() {
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
 
-    CREATE INDEX IF NOT EXISTS idx_emails_status ON emails(status, scheduled_at);
-    ALTER TABLE emails ADD COLUMN IF NOT EXISTS hourly_limit INT;
-
     CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
-      google_id TEXT UNIQUE NOT NULL,
+      google_id TEXT UNIQUE,
       email TEXT NOT NULL,
       name TEXT,
       avatar TEXT,
+      password_hash TEXT,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
-    
+
+    CREATE INDEX IF NOT EXISTS idx_emails_status ON emails(status, scheduled_at);
+
+    ALTER TABLE emails ADD COLUMN IF NOT EXISTS hourly_limit INT;
     ALTER TABLE emails ADD COLUMN IF NOT EXISTS user_id INT REFERENCES users(id);
+    ALTER TABLE emails ADD COLUMN IF NOT EXISTS starred BOOLEAN NOT NULL DEFAULT false;
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+    ALTER TABLE users ALTER COLUMN google_id DROP NOT NULL;
 
     CREATE TABLE IF NOT EXISTS slack_connections (
       user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
