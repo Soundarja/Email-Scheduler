@@ -23,6 +23,8 @@ export interface Email {
   status: EmailStatus;
   error: string | null;
   preview_url: string | null;
+  starred: boolean;
+  sender_email?: string;
 }
 
 export interface Counts {
