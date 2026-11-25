@@ -1,12 +1,12 @@
-📬 **Email Scheduler
+**📬 Email Scheduler**
 
 A full-stack email scheduler. Users schedule emails for a specific time from a dashboard, and a persistent BullMQ + Redis queue sends them through Ethereal (fake SMTP) with concurrency, delay, and per-sender hourly rate limits. Jobs survive restarts and are never sent twice.
 
-Stack: TypeScript, Express, BullMQ, Redis, PostgreSQL, Elasticsearch, Nodemailer (Ethereal), Next.js, Tailwind CSS
+**Stack**: TypeScript, Express, BullMQ, Redis, PostgreSQL, Elasticsearch, Nodemailer (Ethereal), Next.js, Tailwind CSS
 
 Demo video: <add link here>
 
-How to run
+**How to run**
 
 1. Infrastructure (Postgres, Redis, Elasticsearch) from the project root:
 
