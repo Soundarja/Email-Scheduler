@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import { API_URL } from "@/lib/api";
 
 function GoogleLogo() {
@@ -14,30 +15,69 @@ function GoogleLogo() {
   );
 }
 
+type Mode = "login" | "signup";
+
 export default function LoginPage() {
+  const router = useRouter();
+  const [mode, setMode] = useState<Mode>("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  // The backend sends us back here with ?error=auth_failed if Google login fails
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get("error") === "auth_failed") {
       setMessage("Google sign-in failed. Please try again.");
     }
   }, []);
 
-  // Full page navigation (not fetch): the login flow leaves our site and comes back
+  const isSignup = mode === "signup";
+
   const loginWithGoogle = () => {
     window.location.href = `${API_URL}/auth/google`;
   };
 
-  const onSubmit = (e: FormEvent) => {
+  const switchMode = () => {
+    setMode(isSignup ? "login" : "signup");
+    setMessage(null);
+  };
+
+  const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setMessage("Email sign-in isn't available yet. Please use Login with Google.");
+    setMessage(null);
+
+    if (isSignup && password.length < 8) {
+      setMessage("Password must be at least 8 characters.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch(`${API_URL}${isSignup ? "/auth/register" : "/auth/login"}`, {
+        method: "POST",
+        credentials: "include", // lets the browser store the login cookie
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setMessage(data?.error ?? "Something went wrong.");
+        setLoading(false);
+        return;
+      }
+      router.replace("/dashboard");
+    } catch {
+      setMessage("Can't reach the server. Is the backend running?");
+      setLoading(false);
+    }
   };
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-white px-4">
       <div className="w-full max-w-[330px] rounded-xl border border-gray-200 p-8">
-        <h1 className="mb-6 text-center text-2xl font-bold">Login</h1>
+        <h1 className="mb-6 text-center text-2xl font-bold">
+          {isSignup ? "Create account" : "Login"}
+        </h1>
 
         <button
           type="button"
@@ -45,31 +85,40 @@ export default function LoginPage() {
           className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#e6f5ec] py-2.5 text-xs font-medium hover:bg-[#d7efe0]"
         >
           <GoogleLogo />
-          Login with Google
+          {isSignup ? "Sign up with Google" : "Login with Google"}
         </button>
 
         <div className="my-4 flex items-center gap-3 text-[10px] text-gray-400">
           <span className="h-px flex-1 bg-gray-200" />
-          or sign up through email
+          {isSignup ? "or sign up with email" : "or login with email"}
           <span className="h-px flex-1 bg-gray-200" />
         </div>
 
         <form onSubmit={onSubmit} className="space-y-3">
           <input
             type="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
             placeholder="Email ID"
+            autoComplete="email"
             className="w-full rounded-lg bg-gray-100 px-3 py-2.5 text-xs outline-none focus:ring-2 focus:ring-[#00a843]/30"
           />
           <input
             type="password"
-            placeholder="Password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={isSignup ? "Password (min 8 characters)" : "Password"}
+            autoComplete={isSignup ? "new-password" : "current-password"}
             className="w-full rounded-lg bg-gray-100 px-3 py-2.5 text-xs outline-none focus:ring-2 focus:ring-[#00a843]/30"
           />
           <button
             type="submit"
-            className="w-full rounded-lg bg-[#00a843] py-2.5 text-xs font-medium text-white hover:bg-[#009a3d]"
+            disabled={loading}
+            className="w-full rounded-lg bg-[#00a843] py-2.5 text-xs font-medium text-white hover:bg-[#009a3d] disabled:opacity-60"
           >
-            Login
+            {loading ? "Please wait..." : isSignup ? "Create account" : "Login"}
           </button>
         </form>
 
@@ -78,6 +127,17 @@ export default function LoginPage() {
             {message}
           </p>
         )}
+
+        <p className="mt-5 text-center text-xs text-gray-500">
+          {isSignup ? "Already have an account?" : "New here?"}{" "}
+          <button
+            type="button"
+            onClick={switchMode}
+            className="font-medium text-[#00a843] hover:underline"
+          >
+            {isSignup ? "Login" : "Create new account"}
+          </button>
+        </p>
       </div>
     </main>
   );
